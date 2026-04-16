@@ -1,0 +1,14 @@
+{
+  "name": "feishu-claude-code-channel",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test --timeout 15000 --concurrency 1 packages/mock/src/__tests__/"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.0",
+    "@types/bun": "latest"
+  }
+}
