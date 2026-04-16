@@ -1,6 +1,8 @@
 import type { ServerWebSocket } from "bun";
 import type { ClientMessage, ServerMessage } from "@feishu-cc/shared";
 import type { DatabaseBackend } from "../db/backend";
+import type { PairingService } from "../session/pairing";
+import type { SessionManager } from "../session/manager";
 
 interface WsData {
   authenticated: boolean;
@@ -10,6 +12,8 @@ interface WsData {
 
 export interface WsServerDeps {
   db: DatabaseBackend;
+  pairing: PairingService;
+  sessionManager: SessionManager;
   daemonVersion: string;
 }
 
@@ -49,8 +53,42 @@ export class WsServer {
       return;
     }
 
-    if (!ws.data.authenticated && msg.type !== "pair_init") {
+    if (msg.type === "pair_init") {
+      const result = await this.deps.pairing.createPairing({
+        ccSessionId: msg.ccSessionId,
+        ccCwd: msg.ccCwd,
+      });
+      this.send(ws, { type: "pair_init_ok", code: result.code, expiresAt: result.expiresAt });
+      return;
+    }
+
+    if (!ws.data.authenticated) {
       this.send(ws, { type: "error", reason: "not_authenticated" });
+      return;
+    }
+
+    if (msg.type === "session_init") {
+      if (!ws.data.userOpenId) {
+        this.send(ws, { type: "error", reason: "not_authenticated" });
+        return;
+      }
+      const session = await this.deps.sessionManager.resumeOrCreate({
+        userOpenId: ws.data.userOpenId,
+        ccSessionId: msg.ccSessionId,
+        ccCwd: msg.ccCwd,
+      });
+      this.bindSession(session.id, ws);
+      if (session.threadId && session.chatId && session.chatType) {
+        this.send(ws, {
+          type: "session_bound",
+          sessionId: session.id,
+          threadId: session.threadId,
+          chatId: session.chatId,
+          chatType: session.chatType,
+        });
+      } else {
+        this.send(ws, { type: "session_pending_thread", sessionId: session.id });
+      }
       return;
     }
 
