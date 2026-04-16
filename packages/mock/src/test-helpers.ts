@@ -3,6 +3,7 @@ import { SqliteBackend } from "@feishu-cc/daemon/src/db/sqlite";
 import { WsServer } from "@feishu-cc/daemon/src/ws/server";
 import { PairingService } from "@feishu-cc/daemon/src/session/pairing";
 import { SessionManager } from "@feishu-cc/daemon/src/session/manager";
+import type { FeishuClient } from "@feishu-cc/daemon/src/feishu/client";
 import { readFileSync } from "fs";
 import { join } from "path";
 
@@ -20,15 +21,26 @@ export interface DaemonHarness {
   ws: WsServer;
   server: AnyServer;
   url: string;
+  feishu?: FeishuClient;
   stop: () => Promise<void>;
 }
 
-export async function startDaemonHarness(): Promise<DaemonHarness> {
+export interface HarnessOptions {
+  feishu?: FeishuClient;
+}
+
+export async function startDaemonHarness(opts: HarnessOptions = {}): Promise<DaemonHarness> {
   const db = new SqliteBackend(":memory:", SCHEMA);
   await db.init();
   const pairing = new PairingService(db, { codeTtl: 3600, maxAttempts: 2 });
   const sessionManager = new SessionManager(db);
-  const ws = new WsServer({ db, pairing, sessionManager, daemonVersion: "test" });
+  const ws = new WsServer({
+    db,
+    pairing,
+    sessionManager,
+    feishu: opts.feishu,
+    daemonVersion: "test",
+  });
 
   const server = serve({
     port: 0,
@@ -45,6 +57,7 @@ export async function startDaemonHarness(): Promise<DaemonHarness> {
   return {
     db, pairing, sessionManager, ws, server,
     url: `ws://localhost:${server.port}`,
+    feishu: opts.feishu,
     stop: async () => {
       server.stop(true);
       await db.close();

@@ -3,6 +3,9 @@ import type { ClientMessage, ServerMessage } from "@feishu-cc/shared";
 import type { DatabaseBackend } from "../db/backend";
 import type { PairingService } from "../session/pairing";
 import type { SessionManager } from "../session/manager";
+import type { FeishuClient } from "../feishu/client";
+import { detectFormat, toPostContent } from "../feishu/formatter";
+import { chunkMessage } from "../message/chunker";
 
 interface WsData {
   authenticated: boolean;
@@ -14,6 +17,7 @@ export interface WsServerDeps {
   db: DatabaseBackend;
   pairing: PairingService;
   sessionManager: SessionManager;
+  feishu?: FeishuClient;
   daemonVersion: string;
 }
 
@@ -89,6 +93,132 @@ export class WsServer {
       } else {
         this.send(ws, { type: "session_pending_thread", sessionId: session.id });
       }
+      return;
+    }
+
+    if (msg.type === "reply") {
+      if (!this.deps.feishu) {
+        this.send(ws, { type: "error", reason: "feishu_unavailable" });
+        return;
+      }
+      const session = await this.deps.db.getSessionById(msg.sessionId);
+      if (!session || !session.threadId || !session.chatId) {
+        this.send(ws, { type: "error", reason: "session_not_bound" });
+        return;
+      }
+      const chunks = chunkMessage(msg.text, 4000);
+      for (const chunk of chunks) {
+        const fmt = detectFormat(chunk);
+        let feishuMsgId: string;
+        if (fmt === "post") {
+          feishuMsgId = await this.deps.feishu.replyPost(
+            msg.replyTo ?? session.threadId,
+            toPostContent(chunk),
+            true,
+          );
+        } else {
+          feishuMsgId = await this.deps.feishu.replyText(
+            msg.replyTo ?? session.threadId,
+            chunk,
+            true,
+          );
+        }
+        await this.deps.db.recordMessage({
+          sessionId: session.id,
+          feishuMsgId,
+          direction: "outbound",
+          content: chunk,
+          senderName: null,
+        });
+      }
+      return;
+    }
+
+    if (msg.type === "react") {
+      if (!this.deps.feishu) {
+        this.send(ws, { type: "error", reason: "feishu_unavailable" });
+        return;
+      }
+      await this.deps.feishu.addReaction(msg.messageId, msg.emoji);
+      return;
+    }
+
+    if (msg.type === "send_image") {
+      if (!this.deps.feishu) {
+        this.send(ws, { type: "error", reason: "feishu_unavailable" });
+        return;
+      }
+      const session = await this.deps.db.getSessionById(msg.sessionId);
+      if (!session?.chatId) {
+        this.send(ws, { type: "error", reason: "session_not_bound" });
+        return;
+      }
+      const buf = Buffer.from(msg.data, "base64");
+      const key = await this.deps.feishu.uploadImage(msg.filename, buf);
+      const feishuMsgId = await this.deps.feishu.sendImage(session.chatId, "chat_id", key);
+      await this.deps.db.recordMessage({
+        sessionId: session.id,
+        feishuMsgId,
+        direction: "outbound",
+        content: `[image: ${msg.filename}]${msg.caption ? " " + msg.caption : ""}`,
+        senderName: null,
+      });
+      return;
+    }
+
+    if (msg.type === "send_file") {
+      if (!this.deps.feishu) {
+        this.send(ws, { type: "error", reason: "feishu_unavailable" });
+        return;
+      }
+      const session = await this.deps.db.getSessionById(msg.sessionId);
+      if (!session?.chatId) {
+        this.send(ws, { type: "error", reason: "session_not_bound" });
+        return;
+      }
+      const buf = Buffer.from(msg.data, "base64");
+      const ext = msg.filename.split(".").pop() || "stream";
+      const key = await this.deps.feishu.uploadFile(msg.filename, buf, ext);
+      const feishuMsgId = await this.deps.feishu.sendFile(session.chatId, "chat_id", key);
+      await this.deps.db.recordMessage({
+        sessionId: session.id,
+        feishuMsgId,
+        direction: "outbound",
+        content: `[file: ${msg.filename}]${msg.caption ? " " + msg.caption : ""}`,
+        senderName: null,
+      });
+      return;
+    }
+
+    if (msg.type === "fetch_messages") {
+      const records = await this.deps.db.fetchMessages(msg.sessionId, msg.limit ?? 50);
+      this.send(ws, {
+        type: "messages_history",
+        sessionId: msg.sessionId,
+        messages: records.map((r) => ({
+          messageId: r.feishuMsgId,
+          direction: r.direction,
+          text: r.content,
+          senderName: r.senderName,
+          timestamp: r.createdAt,
+        })),
+      });
+      return;
+    }
+
+    if (msg.type === "get_session_info") {
+      const session = await this.deps.db.getSessionById(msg.sessionId);
+      if (!session) {
+        this.send(ws, { type: "error", reason: "session_not_found" });
+        return;
+      }
+      this.send(ws, {
+        type: "session_info",
+        sessionId: session.id,
+        threadId: session.threadId,
+        chatId: session.chatId,
+        status: session.status,
+      });
       return;
     }
 
