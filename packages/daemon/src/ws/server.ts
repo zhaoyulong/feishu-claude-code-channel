@@ -227,7 +227,7 @@ export class WsServer {
         },
         onTimeout: () => {
           this.send(ws, { type: "permission_verdict", requestId: msg.requestId, allow: false });
-          void feishu.replyText(threadId, `权限请求 #${msg.requestId} 超时，已自动拒绝`, true);
+          void feishu.replyText(threadId, `权限请求 #${id} 超时，已自动拒绝`, true);
         },
       });
       await feishu.replyText(
@@ -259,8 +259,11 @@ export class WsServer {
 
   onClose(ws: ServerWebSocket<WsData>): void {
     if (ws.data.sessionId) {
-      this.sessions.delete(ws.data.sessionId);
-      void this.deps.db.updateSessionStatus(ws.data.sessionId, "disconnected");
+      const current = this.sessions.get(ws.data.sessionId);
+      if (current === ws) {
+        this.sessions.delete(ws.data.sessionId);
+        void this.deps.db.updateSessionStatus(ws.data.sessionId, "disconnected");
+      }
     }
   }
 

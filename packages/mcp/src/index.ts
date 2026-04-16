@@ -17,6 +17,9 @@ async function main() {
   registerTools(server, { ws, state });
 
   ws.on("message", async (msg: any) => {
+    if (msg.type === "auth_ok" && cfg.token) {
+      ws.send({ type: "session_init", ccSessionId: cfg.ccSessionId, ccCwd: cfg.ccCwd });
+    }
     if (msg.type === "session_bound") state.sessionId = msg.sessionId;
     if (msg.type === "session_pending_thread") state.sessionId = msg.sessionId;
     const note = toChannelNotification(msg);
@@ -24,14 +27,6 @@ async function main() {
   });
 
   ws.connect();
-
-  if (cfg.token) {
-    ws.once("message", (m: any) => {
-      if (m.type === "auth_ok") {
-        ws.send({ type: "session_init", ccSessionId: cfg.ccSessionId, ccCwd: cfg.ccCwd });
-      }
-    });
-  }
 
   const transport = new StdioServerTransport();
   await server.connect(transport);

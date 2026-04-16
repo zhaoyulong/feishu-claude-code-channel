@@ -32,13 +32,15 @@ export class LarkWSEventListener implements FeishuEventListener {
       "im.message.receive_v1": async (data) => {
         const m = data.message;
         const sender = data.sender;
+        const senderOpenId = sender.sender_id?.open_id ?? "";
+        if (!senderOpenId) return { code: 0 };
         const text = parseText(m.content);
         await handler({
           messageId: m.message_id!,
           threadId: m.thread_id ?? null,
           chatId: m.chat_id!,
           chatType: (m.chat_type as "p2p" | "group") ?? "p2p",
-          senderOpenId: sender.sender_id?.open_id ?? "",
+          senderOpenId,
           senderName: "",
           text,
           timestamp: Number(m.create_time ?? Date.now()),
