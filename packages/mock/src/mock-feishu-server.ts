@@ -1,4 +1,6 @@
-import { serve, type Server } from "bun";
+import { serve } from "bun";
+
+type AnyServer = ReturnType<typeof serve>;
 
 export interface SentRecord {
   endpoint: string;
@@ -6,7 +8,7 @@ export interface SentRecord {
 }
 
 export class MockFeishuServer {
-  private server: Server | null = null;
+  private server: AnyServer | null = null;
   public sent: SentRecord[] = [];
   public uploadedImages = new Map<string, Buffer>();
   public uploadedFiles = new Map<string, Buffer>();
@@ -47,7 +49,7 @@ export class MockFeishuServer {
         return Response.json({ code: 0, data: {} });
       },
     });
-    this.port = this.server.port;
+    this.port = this.server.port ?? 0;
     return { baseUrl: `http://localhost:${this.port}` };
   }
 
