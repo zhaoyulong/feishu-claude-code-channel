@@ -4,6 +4,7 @@ import type { DatabaseBackend } from "../db/backend";
 import type { PairingService } from "../session/pairing";
 import type { SessionManager } from "../session/manager";
 import type { FeishuClient } from "../feishu/client";
+import type { PermissionResolver } from "../permissions/resolver";
 import { detectFormat, toPostContent } from "../feishu/formatter";
 import { chunkMessage } from "../message/chunker";
 
@@ -18,6 +19,7 @@ export interface WsServerDeps {
   pairing: PairingService;
   sessionManager: SessionManager;
   feishu?: FeishuClient;
+  permissions?: PermissionResolver;
   daemonVersion: string;
 }
 
@@ -203,6 +205,36 @@ export class WsServer {
           timestamp: r.createdAt,
         })),
       });
+      return;
+    }
+
+    if (msg.type === "permission_request") {
+      if (!this.deps.feishu || !this.deps.permissions) {
+        this.send(ws, { type: "error", reason: "permissions_unavailable" });
+        return;
+      }
+      const session = await this.deps.db.getSessionById(msg.sessionId);
+      if (!session?.threadId) {
+        this.send(ws, { type: "error", reason: "session_not_bound" });
+        return;
+      }
+      const feishu = this.deps.feishu;
+      const threadId = session.threadId;
+      const id = this.deps.permissions.register({
+        sessionId: msg.sessionId,
+        onResolve: (allow) => {
+          this.send(ws, { type: "permission_verdict", requestId: msg.requestId, allow });
+        },
+        onTimeout: () => {
+          this.send(ws, { type: "permission_verdict", requestId: msg.requestId, allow: false });
+          void feishu.replyText(threadId, `权限请求 #${msg.requestId} 超时，已自动拒绝`, true);
+        },
+      });
+      await feishu.replyText(
+        threadId,
+        `🔐 权限请求 #${id}\n工具: ${msg.tool}\n参数: ${msg.params}\n\n回复 yes ${id} 允许，no ${id} 拒绝`,
+        true,
+      );
       return;
     }
 
