@@ -1,0 +1,14 @@
+{
+  "name": "@feishu-cc/mcp",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "dev": "bun --watch src/index.ts"
+  },
+  "dependencies": {
+    "@feishu-cc/shared": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.0.0"
+  }
+}
