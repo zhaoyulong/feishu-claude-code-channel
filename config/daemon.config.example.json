@@ -1,0 +1,27 @@
+{
+  "feishu": {
+    "appId": "cli_xxxx",
+    "appSecret": "xxxx",
+    "loggerLevel": "info"
+  },
+  "server": {
+    "port": 3002
+  },
+  "db": {
+    "sqlitePath": "./data/feishu-cc.db"
+  },
+  "auth": {
+    "allowedUsers": ["ou_xxx"],
+    "adminContact": "找 @yulong 添加"
+  },
+  "pairing": {
+    "codeTtl": 3600,
+    "maxPending": 3,
+    "maxAttempts": 2
+  },
+  "heartbeat": {
+    "interval": 30000,
+    "timeout": 60000
+  },
+  "messageRetentionDays": 30
+}
