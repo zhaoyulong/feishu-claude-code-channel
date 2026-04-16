@@ -7,6 +7,7 @@ import type {
   MessageRecord,
   SessionStatus,
   ChatType,
+  MessageDirection,
 } from "@feishu-cc/shared";
 
 export class SqliteBackend implements DatabaseBackend {
@@ -133,14 +134,82 @@ export class SqliteBackend implements DatabaseBackend {
     return rows.map((r) => this.rowToSession(r));
   }
 
-  async createPairing(): Promise<PendingPairing> { throw new Error("not implemented"); }
-  async getPairing(): Promise<PendingPairing | null> { throw new Error("not implemented"); }
-  async incrementPairingAttempts(): Promise<number> { throw new Error("not implemented"); }
-  async deletePairing(): Promise<void> { throw new Error("not implemented"); }
-  async cleanExpiredPairings(): Promise<number> { throw new Error("not implemented"); }
-  async recordMessage(): Promise<void> { throw new Error("not implemented"); }
-  async fetchMessages(): Promise<MessageRecord[]> { throw new Error("not implemented"); }
-  async cleanOldMessages(): Promise<number> { throw new Error("not implemented"); }
+  async createPairing(input: {
+    code: string;
+    ccSessionId: string | null;
+    ccCwd: string | null;
+    expiresAt: number;
+  }): Promise<PendingPairing> {
+    this.db
+      .prepare(
+        "INSERT INTO pending_pairings (code, cc_session_id, cc_cwd, expires_at, attempts) VALUES (?, ?, ?, ?, 0)",
+      )
+      .run(input.code, input.ccSessionId, input.ccCwd, input.expiresAt);
+    return { code: input.code, ccSessionId: input.ccSessionId, ccCwd: input.ccCwd, expiresAt: input.expiresAt, attempts: 0 };
+  }
+
+  async getPairing(code: string): Promise<PendingPairing | null> {
+    const row = this.db.prepare("SELECT * FROM pending_pairings WHERE code = ?").get(code) as any;
+    if (!row) return null;
+    return {
+      code: row.code,
+      ccSessionId: row.cc_session_id,
+      ccCwd: row.cc_cwd,
+      expiresAt: row.expires_at,
+      attempts: row.attempts,
+    };
+  }
+
+  async incrementPairingAttempts(code: string): Promise<number> {
+    this.db.prepare("UPDATE pending_pairings SET attempts = attempts + 1 WHERE code = ?").run(code);
+    const row = this.db.prepare("SELECT attempts FROM pending_pairings WHERE code = ?").get(code) as any;
+    return row ? row.attempts : 0;
+  }
+
+  async deletePairing(code: string): Promise<void> {
+    this.db.prepare("DELETE FROM pending_pairings WHERE code = ?").run(code);
+  }
+
+  async cleanExpiredPairings(now: number): Promise<number> {
+    const res = this.db.prepare("DELETE FROM pending_pairings WHERE expires_at < ?").run(now);
+    return res.changes ?? 0;
+  }
+
+  async recordMessage(input: {
+    sessionId: string;
+    feishuMsgId: string | null;
+    direction: MessageDirection;
+    content: string;
+    senderName: string | null;
+  }): Promise<void> {
+    this.db
+      .prepare(
+        "INSERT INTO messages (session_id, feishu_msg_id, direction, content, sender_name, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+      )
+      .run(input.sessionId, input.feishuMsgId, input.direction, input.content, input.senderName, Date.now());
+  }
+
+  async fetchMessages(sessionId: string, limit: number): Promise<MessageRecord[]> {
+    const rows = this.db
+      .prepare(
+        "SELECT * FROM (SELECT * FROM messages WHERE session_id = ? ORDER BY created_at DESC, id DESC LIMIT ?) ORDER BY created_at ASC, id ASC",
+      )
+      .all(sessionId, limit) as any[];
+    return rows.map((r) => ({
+      id: r.id,
+      sessionId: r.session_id,
+      feishuMsgId: r.feishu_msg_id,
+      direction: r.direction,
+      content: r.content,
+      senderName: r.sender_name,
+      createdAt: r.created_at,
+    }));
+  }
+
+  async cleanOldMessages(olderThan: number): Promise<number> {
+    const res = this.db.prepare("DELETE FROM messages WHERE created_at < ?").run(olderThan);
+    return res.changes ?? 0;
+  }
 
   private rowToUser(row: any): User {
     return {
