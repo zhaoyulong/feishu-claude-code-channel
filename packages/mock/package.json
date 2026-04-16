@@ -5,6 +5,7 @@
   "type": "module",
   "dependencies": {
     "@feishu-cc/shared": "workspace:*",
-    "@feishu-cc/daemon": "workspace:*"
+    "@feishu-cc/daemon": "workspace:*",
+    "@feishu-cc/mcp": "workspace:*"
   }
 }

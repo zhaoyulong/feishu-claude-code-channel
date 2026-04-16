@@ -30,6 +30,7 @@
       "version": "0.0.1",
       "dependencies": {
         "@feishu-cc/daemon": "workspace:*",
+        "@feishu-cc/mcp": "workspace:*",
         "@feishu-cc/shared": "workspace:*",
       },
     },
